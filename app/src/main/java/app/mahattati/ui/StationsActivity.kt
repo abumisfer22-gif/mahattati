@@ -1,24 +1,30 @@
 package app.mahattati.ui
 
-import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.Toast
+import app.mahattati.R
 import app.mahattati.data.LoadResult
 import app.mahattati.data.Station
 import app.mahattati.data.StationLoader
 import java.util.Locale
 
-class StationsActivity : Activity() {
+class StationsActivity : ArabicActivity() {
     private lateinit var column: LinearLayout
     private lateinit var loader: StationLoader
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        column = column()
+        val back = iconView(R.drawable.ic_arrow_right, Color.WHITE, 48, "رجوع").apply {
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            tap { finish() }
+        }
+        val title = text(getString(R.string.nearby), 22f, Color.WHITE, bold = true)
+        column = page(header(row(back, title.params(-2, start = 6))))
         loader = StationLoader(this)
         if (StationLoader.hasPermission(this)) load()
         else requestPermissions(StationLoader.PERMISSIONS.toTypedArray(), 1)
@@ -48,7 +54,7 @@ class StationsActivity : Activity() {
     private fun notice(message: String, retry: Boolean = false) {
         column.removeAllViews()
         column.addView(text(message, 16f).apply { setPadding(0, 0, 0, dp(16)) })
-        if (retry) column.addView(primaryButton("إعادة المحاولة") { load() })
+        if (retry) column.addView(actionButton("إعادة المحاولة", R.drawable.ic_map_pin, true) { load() })
     }
 
     internal fun show(stations: List<Station>) {
@@ -60,7 +66,7 @@ class StationsActivity : Activity() {
                     text(s.name, 16f, bold = true),
                     text(distance(s.distanceMeters), 14f, MUTED),
                     text(s.services.joinToString(" · ").ifEmpty { "لا توجد بيانات عن الخدمات" }, 14f),
-                ) { open(s) }
+                ).tap { open(s) }
             )
         }
         column.addView(text("بيانات المحطات © المساهمون في OpenStreetMap", 12f, MUTED))

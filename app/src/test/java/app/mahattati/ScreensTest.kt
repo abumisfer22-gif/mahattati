@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.view.View
 import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.PlaceListMapTemplate
@@ -31,11 +32,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "ar-w400dp-h800dp-xhdpi")
+@Config(sdk = [34], qualifiers = "en-w360dp-h780dp-xhdpi")
 class ScreensTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val car = TestCarContext.createCarContext(app)
@@ -72,21 +74,28 @@ class ScreensTest {
 
     @Test fun phoneScreens() {
         val log = FillLog(app)
+        snapshot(Robolectric.buildActivity(MainActivity::class.java).setup().get(), "empty")
         val now = System.currentTimeMillis()
         log.save(Fill(1, now - 3000, "محطة الشمال", 95.5, 41.0, 52_000))
         log.save(Fill(2, now - 2000, "محطة الواحة", 88.0, 38.0, 52_480))
         log.save(Fill(3, now - 1000, "محطة الطريق"))
         log.oilChangedAt = 45_000
         snapshot(Robolectric.buildActivity(MainActivity::class.java).setup().get(), "main")
+        val home = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val views = arrayListOf<View>()
+        home.window.decorView.findViewsWithText(views, log.car.name, View.FIND_VIEWS_WITH_TEXT)
+        views.first().performClick()
+        snapshot(ShadowDialog.getLatestDialog().window!!.decorView, "cars")
         shadowOf(app).grantPermissions(ACCESS_FINE_LOCATION)
         val list = Robolectric.buildActivity(StationsActivity::class.java).setup().get()
         list.show(stations)
         snapshot(list, "stations")
     }
 
-    private fun snapshot(activity: Activity, name: String) {
+    private fun snapshot(activity: Activity, name: String) = snapshot(activity.window.decorView, name)
+
+    private fun snapshot(view: View, name: String) {
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        val view = activity.window.decorView
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
         val file = File("build/screens/$name.png").apply { parentFile!!.mkdirs() }

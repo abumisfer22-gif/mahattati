@@ -6,6 +6,7 @@ import app.mahattati.data.Fill
 import app.mahattati.data.FillLog
 import app.mahattati.data.FuelStats
 import app.mahattati.data.GeoPoint
+import app.mahattati.data.MonthStats
 import app.mahattati.data.StationRepository
 import app.mahattati.ui.MainActivity
 import org.junit.Assert.assertEquals
@@ -62,11 +63,44 @@ class DataTest {
         assertNull(log.oilRemaining())
         log.save(Fill(1, 1, "a"))
         log.save(Fill(1, 1, "a", 50.0, 20.5, 12_000))
-        assertEquals(listOf(Fill(1, 1, "a", 50.0, 20.5, 12_000)), log.all())
+        assertEquals(listOf(Fill(1, 1, "a", 50.0, 20.5, 12_000)), log.fills())
         log.oilChangedAt = 5_000
         assertEquals(3_000, log.oilRemaining())
         log.delete(1)
-        assertEquals(emptyList<Fill>(), log.all())
+        assertEquals(emptyList<Fill>(), log.fills())
+    }
+
+    @Test fun monthTotals() {
+        val month = FuelStats.monthStart(1_790_000_000_000)
+        val fills = listOf(
+            Fill(1, month - 1, "a", 10.0, 5.0, 1000),
+            Fill(2, month, "a", 20.0, 9.0, 1300),
+            Fill(3, month + 1, "a"),
+        )
+        assertEquals(MonthStats(20.0, 9.0, 300), FuelStats.month(fills, month))
+        assertEquals(MonthStats(0.0, 0.0, 0), FuelStats.month(emptyList(), month))
+        assertEquals(2, FuelStats.months(fills, month).size)
+    }
+
+    @Test fun carsKeepSeparateLogs() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        // As written by version 0.1.1, before cars existed.
+        app.getSharedPreferences("fills", 0).edit()
+            .putString("list", """[{"id":1,"time":1,"station":"a","odometer":900}]""")
+            .putInt("oil_at", 500).commit()
+        val log = FillLog(app)
+        assertEquals(1, log.fills().size)
+        assertEquals(9_600, log.oilRemaining())
+        val first = log.car
+        log.car = log.addCar("b")
+        assertEquals(emptyList<Fill>(), log.fills())
+        assertNull(log.oilRemaining())
+        log.save(Fill(2, 2, "x", car = log.car.id))
+        log.deleteCar(log.car.id)
+        assertEquals(first, log.car)
+        assertEquals(listOf(1L), log.fills().map { it.id })
+        log.deleteCar(first.id)
+        assertEquals(1, log.cars().size)
     }
 
     @Test fun arabicDigits() {

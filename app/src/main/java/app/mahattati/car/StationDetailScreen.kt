@@ -50,7 +50,8 @@ class StationDetailScreen(
     private fun saveFill() {
         if (saved) return
         val now = System.currentTimeMillis()
-        FillLog(carContext).save(Fill(id = now, time = now, station = station.name))
+        val log = FillLog(carContext)
+        log.save(Fill(id = now, time = now, station = station.name, car = log.car.id))
         saved = true
         CarToast.makeText(carContext, "حُفظت. أكمل المبلغ من الجوال لاحقًا", CarToast.LENGTH_LONG)
             .show()
