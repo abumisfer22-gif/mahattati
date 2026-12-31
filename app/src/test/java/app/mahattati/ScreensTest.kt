@@ -32,6 +32,8 @@ import app.mahattati.ui.MainActivity
 import app.mahattati.ui.StationsActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -113,7 +115,14 @@ class ScreensTest {
         click(root, "حفظ")
         assertTrue("an empty form stays open", dialog.isShowing)
         val inputs = find(root) { it is EditText }.map { it as EditText }
+        assertNotNull(inputs[0].error)
         inputs[0].setText("50.5")
+        assertNull(inputs[0].error)
+        click(root, "بنزين 95  •  2.33")
+        assertEquals("21.67", inputs[2].text.toString())
+        click(root, "بنزين 91  •  2.18")
+        assertEquals("23.17", inputs[2].text.toString())
+        snapshot(root, name + "_fuel")
         inputs[1].setText("2")
         assertEquals("25.25", inputs[2].text.toString())
         inputs[2].setText("22")
