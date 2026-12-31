@@ -32,17 +32,18 @@ class StationListScreen(carContext: CarContext) : Screen(carContext) {
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onCreate(owner: LifecycleOwner) {
-                if (StationLoader.hasPermission(carContext)) reload()
+                if (StationLoader.hasPermission(carContext)) reload(force = false)
             }
 
             override fun onDestroy(owner: LifecycleOwner) = loader.close()
         })
     }
 
-    private fun reload() {
+    /** Once only: the car allows few list changes in a row. */
+    private fun reload(force: Boolean) {
         result = null
         invalidate()
-        loader.load {
+        loader.load(force, once = true) {
             result = it
             invalidate()
         }
@@ -61,12 +62,12 @@ class StationListScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     private fun mapTemplate() = PlaceListMapTemplate.Builder()
-        .setTitle("المحطات القريبة")
+        .setTitle(if ((result as? LoadResult.Ready)?.offlineSince != null) "محطات محفوظة (دون اتصال)" else "المحطات القريبة")
         .setHeaderAction(Action.APP_ICON)
         .setCurrentLocationEnabled(true)
         .setActionStrip(
             ActionStrip.Builder()
-                .addAction(Action.Builder().setTitle("تحديث").setOnClickListener(::reload).build())
+                .addAction(Action.Builder().setTitle("تحديث").setOnClickListener { reload(force = true) }.build())
                 .build()
         )
 
@@ -102,14 +103,14 @@ class StationListScreen(carContext: CarContext) : Screen(carContext) {
             .setTitle("السماح من الجوال")
             .setOnClickListener(ParkedOnlyOnClickListener.create {
                 carContext.requestPermissions(StationLoader.PERMISSIONS) { granted, _ ->
-                    if (granted.isNotEmpty()) reload()
+                    if (granted.isNotEmpty()) reload(force = false)
                 }
             })
             .build()
     )
 
     private fun retry() =
-        Action.Builder().setTitle("إعادة المحاولة").setOnClickListener(::reload).build()
+        Action.Builder().setTitle("إعادة المحاولة").setOnClickListener { reload(force = true) }.build()
 
     private fun message(text: String, action: Action): Template = MessageTemplate.Builder(text)
         .setTitle("محطتي")

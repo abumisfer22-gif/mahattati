@@ -72,15 +72,15 @@ object StationRepository {
     private const val SERVICE_RADIUS = 150
     private const val ENOUGH = 6
 
-    /** Blocking: call off the main thread. [heading] is null when the car is not moving. */
+    /** Widens the search until it holds enough stations. Blocking: call off the main thread. */
     @Throws(IOException::class)
-    fun nearby(here: GeoPoint, heading: Double?): List<Station> {
-        var found = emptyList<Station>()
+    fun fetch(here: GeoPoint): Area {
+        lateinit var area: Area
         for (radius in listOf(5_000, 20_000, 50_000)) {
-            found = parse(post(query(here, radius)), here, heading)
-            if (found.size >= ENOUGH) break
+            area = Area(here, radius, System.currentTimeMillis(), post(query(here, radius)))
+            if (parse(area.json, here, null).size >= ENOUGH) break
         }
-        return found
+        return area
     }
 
     fun query(here: GeoPoint, radius: Int): String {

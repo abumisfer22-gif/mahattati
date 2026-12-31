@@ -11,23 +11,27 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import java.io.File
 import java.util.concurrent.Executors
 
 sealed interface LoadResult {
-    data class Ready(val stations: List<Station>) : LoadResult
+    /** [offlineSince] is when saved stations were fetched, if a refresh just failed. */
+    data class Ready(val stations: List<Station>, val offlineSince: Long? = null) : LoadResult
     data object NoLocation : LoadResult
     data object NoNetwork : LoadResult
 }
 
-/** Finds the current location, then the stations around it. Calls back on the main thread. */
+/** Finds the current location, then the stations around it. Calls back on the main thread, maybe twice. */
 class StationLoader(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val manager = context.getSystemService(LocationManager::class.java)
+    private val source = StationSource(StationCache(File(context.noBackupFilesDir, "stations")))
     private var listener: LocationListener? = null
     private var closed = false
 
-    fun load(callback: (LoadResult) -> Unit) {
+    /** See [StationSource.load]. */
+    fun load(force: Boolean = false, once: Boolean = false, callback: (LoadResult) -> Unit) {
         locate { location ->
             if (location == null) {
                 callback(LoadResult.NoLocation)
@@ -36,16 +40,9 @@ class StationLoader(private val context: Context) {
             val heading = location.bearing.toDouble()
                 .takeIf { location.hasBearing() && location.speed > 5 }
             worker.execute {
-                val result = try {
-                    LoadResult.Ready(
-                        StationRepository.nearby(
-                            GeoPoint(location.latitude, location.longitude), heading
-                        )
-                    )
-                } catch (e: Exception) {
-                    LoadResult.NoNetwork
-                }
-                main.post { if (!closed) callback(result) }
+                source.load(
+                    GeoPoint(location.latitude, location.longitude), heading, force, once
+                ) { result -> main.post { if (!closed) callback(result) } }
             }
         }
     }
