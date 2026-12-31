@@ -20,3 +20,5 @@
 ملف `app/debug.keystore` مفتاح تجريبي عام، ولا يصلح للنشر على Google Play.
 
 بيانات المحطات © المساهمون في [OpenStreetMap](https://www.openstreetmap.org/copyright)، عبر Overpass API.
+
+الخط Tajawal، والأيقونات من Lucide وMaterial Design Icons. التراخيص في مجلد `licenses`.
