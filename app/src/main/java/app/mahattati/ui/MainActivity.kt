@@ -8,7 +8,6 @@ import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.mahattati.R
@@ -32,7 +31,7 @@ class MainActivity : ArabicActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         log = FillLog(this)
-        carChip = text("", 15f, BRAND).apply {
+        carChip = text("", 15f, BRAND, bold = true).apply {
             icons(icon(R.drawable.ic_car, BRAND, 22), icon(R.drawable.ic_chevron_down, BRAND, 20))
             background = box(MINT, 10)
             pad(12, 8)
@@ -208,18 +207,16 @@ class MainActivity : ArabicActivity() {
     }
 
     private fun editCar(car: Car?) {
-        val name = field("اسم السيارة", car?.name, InputType.TYPE_CLASS_TEXT)
-        val dialog = form(if (car == null) "سيارة جديدة" else "تعديل السيارة", name) {
-            val value = name.text.toString().trim()
-            if (value.isNotEmpty()) {
-                if (car == null) log.car = log.addCar(value) else log.renameCar(car.id, value)
-                changedCar()
-            }
-        }
-        if (car != null && log.cars().size > 1) {
-            dialog.setNeutralButton("حذف") { _, _ -> confirmDelete(car) }
-        }
-        dialog.show()
+        val name = Field(this, "اسم السيارة", "مثال: كامري", R.drawable.ic_car, car?.name, InputType.TYPE_CLASS_TEXT)
+        Sheet(
+            this, if (car == null) "سيارة جديدة" else "تعديل السيارة", R.drawable.ic_car, listOf(name),
+            onDelete = if (car != null && log.cars().size > 1) ({ confirmDelete(car) }) else null,
+        ) {
+            if (name.value.isEmpty()) return@Sheet name.reject("اكتب اسم السيارة")
+            if (car == null) log.car = log.addCar(name.value) else log.renameCar(car.id, name.value)
+            changedCar()
+            true
+        }.show()
     }
 
     private fun confirmDelete(car: Car) {
@@ -235,61 +232,47 @@ class MainActivity : ArabicActivity() {
     }
 
     private fun editFill(existing: Fill?) {
-        val station = field("المحطة", existing?.station, InputType.TYPE_CLASS_TEXT)
-        val cost = field("المبلغ بالريال", existing?.cost?.let(::number), DECIMAL)
-        val liters = field("اللترات", existing?.liters?.let(::number), DECIMAL)
-        val odometer = field("قراءة العداد (اختياري)", existing?.odometer?.toString(), InputType.TYPE_CLASS_NUMBER)
+        val cost = Field(this, "المبلغ (ريال)", "0.00 ريال", R.drawable.ic_banknote, existing?.cost?.let(::number), DECIMAL)
+        val liters = Field(this, "كمية الوقود (اللترات)", "0.00 لتر", R.drawable.ic_droplet, existing?.liters?.let(::number), DECIMAL)
+        val odometer = Field(this, "قراءة العداد - اختياري (كم)", "مثال: 45200 كم", R.drawable.ic_gauge, existing?.odometer?.toString(), InputType.TYPE_CLASS_NUMBER)
         val now = System.currentTimeMillis()
-        val dialog = form(if (existing == null) "تعبئة جديدة" else "تعديل التعبئة", station, cost, liters, odometer) {
-            log.save(
-                Fill(
-                    id = existing?.id ?: now,
-                    time = existing?.time ?: now,
-                    station = station.text.toString().trim().ifEmpty { "محطة وقود" },
-                    cost = parseNumber(cost.text.toString()),
-                    liters = parseNumber(liters.text.toString()),
-                    odometer = parseNumber(odometer.text.toString())?.toInt(),
-                    car = existing?.car ?: log.car.id,
-                )
+        Sheet(
+            this, if (existing == null) "تعبئة جديدة" else "تعديل التعبئة", R.drawable.ic_nozzle,
+            listOf(cost, liters, odometer),
+            subtitle = existing?.station,
+            onDelete = existing?.let {
+                {
+                    log.delete(it.id)
+                    render()
+                }
+            },
+        ) {
+            val fill = (existing ?: Fill(now, now, "محطة وقود", car = log.car.id)).copy(
+                cost = parseNumber(cost.value),
+                liters = parseNumber(liters.value),
+                odometer = parseNumber(odometer.value)?.toInt(),
             )
-        }
-        if (existing != null) {
-            dialog.setNeutralButton("حذف") { _, _ ->
-                log.delete(existing.id)
-                render()
+            if (fill.cost == null && fill.liters == null && fill.odometer == null) {
+                return@Sheet cost.reject("اكتب المبلغ أو اللترات")
             }
-        }
-        dialog.show()
-    }
-
-    private fun editOil() {
-        val at = field("العداد عند آخر تغيير", log.oilChangedAt.takeIf { it >= 0 }?.toString(), InputType.TYPE_CLASS_NUMBER)
-        val every = field("التغيير كل (كم)", log.oilInterval.toString(), InputType.TYPE_CLASS_NUMBER)
-        form("تذكير تغيير الزيت", at, every) {
-            parseNumber(at.text.toString())?.let { log.oilChangedAt = it.toInt() }
-            parseNumber(every.text.toString())?.takeIf { it > 0 }?.let { log.oilInterval = it.toInt() }
+            log.save(fill)
+            render()
+            true
         }.show()
     }
 
-    private fun form(title: String, vararg fields: EditText, onSave: () -> Unit) =
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), dp(8), dp(20), 0)
-                fields.forEach { addView(it) }
-            })
-            .setPositiveButton("حفظ") { _, _ ->
-                onSave()
-                render()
-            }
-            .setNegativeButton("إلغاء", null)
-
-    private fun field(label: String, value: String?, type: Int) = EditText(this).apply {
-        hint = label
-        inputType = type
-        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-        setText(value.orEmpty())
+    private fun editOil() {
+        val at = Field(this, "العداد عند آخر تغيير (كم)", "مثال: 45200 كم", R.drawable.ic_gauge, log.oilChangedAt.takeIf { it >= 0 }?.toString(), InputType.TYPE_CLASS_NUMBER)
+        val every = Field(this, "التغيير كل (كم)", "مثال: 10000 كم", R.drawable.ic_oil, log.oilInterval.toString(), InputType.TYPE_CLASS_NUMBER)
+        Sheet(this, "تذكير تغيير الزيت", R.drawable.ic_oil, listOf(at, every)) {
+            val reading = parseNumber(at.value) ?: return@Sheet at.reject("اكتب قراءة العداد")
+            val interval = parseNumber(every.value)?.takeIf { it > 0 }
+                ?: return@Sheet every.reject("اكتب عدد الكيلومترات")
+            log.oilChangedAt = reading.toInt()
+            log.oilInterval = interval.toInt()
+            render()
+            true
+        }.show()
     }
 
     companion object {

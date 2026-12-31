@@ -131,7 +131,7 @@ internal fun Context.card(vararg children: View) = LinearLayout(this).apply {
 
 internal fun Context.actionButton(label: String, iconId: Int, primary: Boolean, onClick: () -> Unit): View {
     val color = if (primary) Color.WHITE else BRAND
-    val content = text(label, 16f, color).icons(icon(iconId, color, 22))
+    val content = text(label, 16f, color, bold = true).icons(icon(iconId, color, 22))
     return LinearLayout(this).apply {
         gravity = Gravity.CENTER
         background = if (primary) box(BRAND, 12) else box(MINT, 12, BRAND)
