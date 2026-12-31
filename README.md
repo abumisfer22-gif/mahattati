@@ -22,3 +22,7 @@
 بيانات المحطات © المساهمون في [OpenStreetMap](https://www.openstreetmap.org/copyright)، عبر Overpass API.
 
 الخط Tajawal، والأيقونات من Lucide وMaterial Design Icons. التراخيص في مجلد `licenses`.
+
+## الخصوصية
+
+سجل التعبئة والمحطات المحفوظة تبقى على الجوال. يُرسَل موقعك إلى خدمة Overpass فقط لجلب المحطات القريبة. ملف النسخة الاحتياطية غير مشفّر.

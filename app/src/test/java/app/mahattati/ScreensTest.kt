@@ -5,9 +5,11 @@ import android.app.Activity
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.PaneTemplate
@@ -21,9 +23,11 @@ import app.mahattati.car.StationDetailScreen
 import app.mahattati.car.StationListScreen
 import app.mahattati.data.Fill
 import app.mahattati.data.FillLog
+import app.mahattati.data.FuelStats
 import app.mahattati.data.GeoPoint
 import app.mahattati.data.LoadResult
 import app.mahattati.data.Station
+import app.mahattati.ui.BarChart
 import app.mahattati.ui.MainActivity
 import app.mahattati.ui.StationsActivity
 import org.junit.Assert.assertEquals
@@ -109,17 +113,49 @@ class ScreensTest {
         click(root, "حفظ")
         assertTrue("an empty form stays open", dialog.isShowing)
         val inputs = find(root) { it is EditText }.map { it as EditText }
-        listOf("50.5", "22", "45200").forEachIndexed { i, v -> inputs[i].setText(v) }
+        inputs[0].setText("50.5")
+        inputs[1].setText("2")
+        assertEquals("25.25", inputs[2].text.toString())
+        inputs[2].setText("22")
+        inputs[0].setText("50.5")
+        assertEquals("typed litres stay", "22", inputs[2].text.toString())
+        inputs[3].setText("45200")
         click(root, "حفظ")
         assertFalse(dialog.isShowing)
         val fill = FillLog(app).fills().single()
         assertEquals(listOf(50.5, 22.0, 45200), listOf(fill.cost, fill.liters, fill.odometer))
 
+        assertEquals(2.0, FillLog(app).price!!, 0.0)
         click(home.window.decorView, fill.station)
         val edit = ShadowDialog.getLatestDialog().window!!.decorView
         snapshot(edit, name + "_edit")
         click(edit, "حذف")
         assertTrue(FillLog(app).fills().isEmpty())
+    }
+
+    @Test fun trendChart() = trend("trend")
+
+    @Test @Config(fontScale = 1.4f) fun trendChartLargeText() = trend("trend_large")
+
+    private fun trend(name: String) {
+        val log = FillLog(app)
+        val now = System.currentTimeMillis()
+        listOf(210.0, 180.0, 0.0, 240.0, 1195.5, 160.0).forEachIndexed { i, cost ->
+            val time = FuelStats.trend(emptyList(), now)[i].start + 1
+            if (cost > 0) log.save(Fill(time, time, "محطة", cost, 40.0 + i * 3, 10_000 + i * 500))
+        }
+        val home = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val root = home.window.decorView
+        val scroll = find(root) { it is ScrollView }.first() as ScrollView
+        scroll.scrollTo(0, scroll.getChildAt(0).height / 3)
+        snapshot(root, name)
+        click(root, "الاستهلاك")
+        assertTrue(find(root) { it is TextView && it.text.contains("أعلى من المعتاد") }.isNotEmpty())
+        scroll.scrollTo(0, scroll.getChildAt(0).height / 3)
+        snapshot(root, name + "_use")
+        val chart = find(root) { it is BarChart }.single()
+        chart.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_UP, chart.width - 5f, 50f, 0))
+        assertTrue(find(root) { it is TextView && it.text.toString() == "210 ريال" }.isNotEmpty())
     }
 
     @Test fun stationFilters() = stationFilters("filters")
