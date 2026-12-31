@@ -1,0 +1,95 @@
+package app.mahattati
+
+import android.Manifest.permission.ACCESS_FINE_LOCATION
+import android.app.Activity
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.car.app.model.MessageTemplate
+import androidx.car.app.model.PaneTemplate
+import androidx.car.app.model.PlaceListMapTemplate
+import androidx.car.app.model.Row
+import androidx.car.app.testing.ScreenController
+import androidx.car.app.testing.TestCarContext
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ApplicationProvider
+import app.mahattati.car.StationDetailScreen
+import app.mahattati.car.StationListScreen
+import app.mahattati.data.Fill
+import app.mahattati.data.FillLog
+import app.mahattati.data.GeoPoint
+import app.mahattati.data.LoadResult
+import app.mahattati.data.Station
+import app.mahattati.ui.MainActivity
+import app.mahattati.ui.StationsActivity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "ar-w400dp-h800dp-xhdpi")
+class ScreensTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val car = TestCarContext.createCarContext(app)
+    private val stations = (1..12).map {
+        Station("محطة $it", GeoPoint(24.7, 46.7), it * 400.0, if (it % 2 == 0) listOf("مسجد", "بقالة") else emptyList(), it < 3)
+    }
+
+    @Test fun carAsksForPermission() {
+        val c = ScreenController(StationListScreen(car)).moveToState(Lifecycle.State.STARTED)
+        assertTrue(c.screen.onGetTemplate() is MessageTemplate)
+    }
+
+    @Test fun carListsStations() {
+        shadowOf(app).grantPermissions(ACCESS_FINE_LOCATION)
+        val screen = StationListScreen(car)
+        ScreenController(screen).moveToState(Lifecycle.State.STARTED)
+        screen.result = null
+        assertTrue((screen.onGetTemplate() as PlaceListMapTemplate).isLoading)
+        screen.result = LoadResult.Ready(stations)
+        val items = (screen.onGetTemplate() as PlaceListMapTemplate).itemList!!.items
+        assertTrue(items.size in 1..12)
+        assertEquals("محطة 1", (items[0] as Row).title.toString())
+        screen.result = LoadResult.Ready(emptyList())
+        screen.onGetTemplate()
+        screen.result = LoadResult.NoNetwork
+        assertTrue(screen.onGetTemplate() is MessageTemplate)
+    }
+
+    @Test fun carDetailBuilds() {
+        val screen = StationDetailScreen(car, stations[1])
+        ScreenController(screen).moveToState(Lifecycle.State.STARTED)
+        assertEquals(2, (screen.onGetTemplate() as PaneTemplate).pane.actions.size)
+    }
+
+    @Test fun phoneScreens() {
+        val log = FillLog(app)
+        val now = System.currentTimeMillis()
+        log.save(Fill(1, now - 3000, "محطة الشمال", 95.5, 41.0, 52_000))
+        log.save(Fill(2, now - 2000, "محطة الواحة", 88.0, 38.0, 52_480))
+        log.save(Fill(3, now - 1000, "محطة الطريق"))
+        log.oilChangedAt = 45_000
+        snapshot(Robolectric.buildActivity(MainActivity::class.java).setup().get(), "main")
+        shadowOf(app).grantPermissions(ACCESS_FINE_LOCATION)
+        val list = Robolectric.buildActivity(StationsActivity::class.java).setup().get()
+        list.show(stations)
+        snapshot(list, "stations")
+    }
+
+    private fun snapshot(activity: Activity, name: String) {
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val view = activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        val file = File("build/screens/$name.png").apply { parentFile!!.mkdirs() }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}
