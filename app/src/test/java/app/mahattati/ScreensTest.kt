@@ -6,6 +6,9 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.TextView
 import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.PlaceListMapTemplate
@@ -24,6 +27,7 @@ import app.mahattati.data.Station
 import app.mahattati.ui.MainActivity
 import app.mahattati.ui.StationsActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -90,6 +94,43 @@ class ScreensTest {
         val list = Robolectric.buildActivity(StationsActivity::class.java).setup().get()
         list.show(stations)
         snapshot(list, "stations")
+    }
+
+    @Test fun fillSheetSaves() = fillSheet("sheet")
+
+    @Test @Config(fontScale = 1.4f) fun fillSheetLargeText() = fillSheet("sheet_large")
+
+    private fun fillSheet(name: String) {
+        val home = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        click(home.window.decorView, "إضافة تعبئة")
+        val dialog = ShadowDialog.getLatestDialog()
+        val root = dialog.window!!.decorView
+        snapshot(root, name)
+        click(root, "حفظ")
+        assertTrue("an empty form stays open", dialog.isShowing)
+        val inputs = find(root) { it is EditText }.map { it as EditText }
+        listOf("50.5", "22", "45200").forEachIndexed { i, v -> inputs[i].setText(v) }
+        click(root, "حفظ")
+        assertFalse(dialog.isShowing)
+        val fill = FillLog(app).fills().single()
+        assertEquals(listOf(50.5, 22.0, 45200), listOf(fill.cost, fill.liters, fill.odometer))
+
+        click(home.window.decorView, fill.station)
+        val edit = ShadowDialog.getLatestDialog().window!!.decorView
+        snapshot(edit, name + "_edit")
+        click(edit, "حذف")
+        assertTrue(FillLog(app).fills().isEmpty())
+    }
+
+    private fun find(view: View, match: (View) -> Boolean): List<View> =
+        listOf(view).filter(match) +
+            ((view as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { find(g.getChildAt(it), match) } }.orEmpty())
+
+    private fun click(root: View, label: String) {
+        var target: View = find(root) { it is TextView && it.text.toString() == label }.first()
+        while (!target.hasOnClickListeners()) target = target.parent as View
+        target.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
     }
 
     private fun snapshot(activity: Activity, name: String) = snapshot(activity.window.decorView, name)
