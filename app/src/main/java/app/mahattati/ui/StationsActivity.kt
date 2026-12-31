@@ -69,19 +69,20 @@ class StationsActivity : ArabicActivity() {
         super.onDestroy()
     }
 
-    private fun load() {
+    private fun load(force: Boolean = false) {
         stations = emptyList()
         notice("جارٍ البحث عن المحطات…")
-        loader.load { result ->
+        loader.load(force) { result ->
             when (result) {
                 LoadResult.NoLocation -> notice("تعذّر تحديد موقعك. تأكد من تشغيل خدمة الموقع.", true)
                 LoadResult.NoNetwork -> notice("تعذّر جلب المحطات. تحقّق من اتصال الإنترنت.", true)
-                is LoadResult.Ready -> show(result.stations)
+                is LoadResult.Ready -> show(result.stations, result.offlineSince)
             }
         }
     }
 
     private fun notice(message: String, retry: Boolean = false) {
+        built = false
         column.removeAllViews()
         column.addView(text(message, 16f).apply { setPadding(0, 0, 0, dp(16)) })
         if (retry) column.addView(actionButton("إعادة المحاولة", R.drawable.ic_map_pin, true) { load() })
@@ -94,9 +95,14 @@ class StationsActivity : ArabicActivity() {
             tap(onClick)
         }
 
-    internal fun show(found: List<Station>) {
+    /** A second call updates the list in place, so typing is not interrupted. */
+    internal fun show(found: List<Station>, savedAt: Long? = null) {
+        val same = built && found == stations && savedAt == offlineSince
         stations = found
+        offlineSince = savedAt
         if (found.isEmpty()) return notice("لا توجد محطات مسجلة ضمن 50 كم.", true)
+        if (same) return
+        if (built) return onFilter()
         val chips = LinearLayout(this)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun refresh() {
@@ -111,9 +117,12 @@ class StationsActivity : ArabicActivity() {
             addView(chips)
         }.params(-1, top = 10))
         column.addView(list.params(-1, top = 10))
+        built = true
         refresh()
     }
 
+    private var built = false
+    private var offlineSince: Long? = null
     private var onFilter: () -> Unit = {}
 
     private fun searchBox(onChange: () -> Unit): View {
@@ -190,6 +199,20 @@ class StationsActivity : ArabicActivity() {
                 }
         }.sortedBy { it.distanceMeters }
         list.removeAllViews()
+        offlineSince?.let {
+            list.addView(row(
+                text("دون اتصال. محطات محفوظة ${age(now - it)}", 14f)
+                    .icons(icon(R.drawable.ic_info, OIL, 20)).params(0, weight = 1f),
+                text("تحديث", 15f, BRAND, bold = true).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    pad(12, 6)
+                    tap { load(force = true) }
+                },
+            ).apply {
+                background = box(CREAM, 12, AMBER)
+                pad(14, 2)
+            }.params(-1).also { v -> (v.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12) })
+        }
         if (services.isNotEmpty()) {
             list.addView(text("الخدمات المطلوبة: ${services.joinToString("، ")}", 14f, BRAND).apply {
                 setPadding(0, 0, 0, dp(10))
@@ -312,6 +335,17 @@ class StationsActivity : ArabicActivity() {
         Service.REPAIR -> R.drawable.ic_tools
         Service.AIR -> R.drawable.ic_air
         else -> R.drawable.ic_car_wash
+    }
+
+    private fun age(ms: Long): String {
+        val days = (ms / 86_400_000).toInt()
+        return when (days) {
+            0 -> "خلال آخر 24 ساعة"
+            1 -> "قبل يوم"
+            2 -> "قبل يومين"
+            in 3..10 -> "قبل $days أيام"
+            else -> "قبل $days يومًا"
+        }
     }
 
     private fun minutes(n: Int) = when (n) {

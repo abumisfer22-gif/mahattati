@@ -5,6 +5,8 @@ import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -61,6 +63,12 @@ class Field(
             outline.setStroke(dp(if (focused) 2 else 1), if (focused) BRAND else OUTLINE)
         }
     }
+
+    fun onChange(action: () -> Unit) = input.addTextChangedListener(object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+        override fun afterTextChanged(s: Editable?) = action()
+    })
 
     /** Shows [message] on the field; returns false so that a save can end with it. */
     fun reject(message: String): Boolean {

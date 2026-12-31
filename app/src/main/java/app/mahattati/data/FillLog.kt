@@ -4,8 +4,11 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
+import kotlin.math.roundToInt
 
 data class Car(val id: Int, val name: String)
+
+data class MonthPoint(val start: Long, val cost: Double, val consumption: Double?)
 
 data class MonthStats(val cost: Double, val liters: Double, val km: Int)
 
@@ -54,30 +57,67 @@ object FuelStats {
         set(Calendar.MILLISECOND, 0)
     }
 
+    private class Stretch(val end: Long, val liters: Double, val km: Int)
+
     /**
-     * Litres per 100 km, assuming full tanks. A stretch between two odometer readings
-     * is skipped when a fill in it has no litres, since that would understate the result.
+     * Fuel used between odometer readings, assuming full tanks. A stretch is skipped
+     * when a fill in it has no litres, since that would understate the result.
      */
-    fun litersPer100Km(fills: List<Fill>): Double? {
+    private fun stretches(fills: List<Fill>): List<Stretch> = buildList {
         var lastOdometer: Int? = null
         var liters = 0.0
         var known = true
-        var totalLiters = 0.0
-        var totalKm = 0
         for (f in fills.sortedBy { it.time }) {
             if (f.liters == null) known = false else liters += f.liters
             val odometer = f.odometer ?: continue
             val previous = lastOdometer
             if (previous != null && known && odometer > previous) {
-                totalLiters += liters
-                totalKm += odometer - previous
+                add(Stretch(f.time, liters, odometer - previous))
             }
             lastOdometer = odometer
             liters = 0.0
             known = true
         }
-        return if (totalKm > 0) totalLiters / totalKm * 100 else null
     }
+
+    private fun average(stretches: List<Stretch>): Double? =
+        if (stretches.isEmpty()) null
+        else stretches.sumOf { it.liters } / stretches.sumOf { it.km } * 100
+
+    fun litersPer100Km(fills: List<Fill>): Double? = average(stretches(fills))
+
+    /** The last [count] months, oldest first. */
+    fun trend(fills: List<Fill>, now: Long, count: Int = 6): List<MonthPoint> {
+        val stretches = stretches(fills)
+        return (count - 1 downTo 0).map { back ->
+            val start = calendar(now).apply { add(Calendar.MONTH, -back) }.timeInMillis
+            MonthPoint(
+                start,
+                month(fills, start).cost,
+                average(stretches.filter { monthStart(it.end) == start }),
+            )
+        }
+    }
+
+    /** How far the latest month's consumption is above the earlier ones, in percent. */
+    fun rise(trend: List<MonthPoint>): Int? {
+        val known = trend.mapNotNull { it.consumption }
+        if (known.size < 2) return null
+        val usual = known.dropLast(1).average()
+        return ((known.last() / usual - 1) * 100).roundToInt()
+    }
+
+    /** From the readings of the last 90 days; null when they span under a week. */
+    fun kmPerDay(fills: List<Fill>): Double? {
+        val readings = fills.filter { it.odometer != null }.sortedBy { it.time }
+        val last = readings.lastOrNull() ?: return null
+        val first = readings.first { last.time - it.time <= 90 * DAY_MS }
+        val days = (last.time - first.time) / DAY_MS.toDouble()
+        val km = last.odometer!! - first.odometer!!
+        return if (days >= 7 && km > 0) km / days else null
+    }
+
+    const val DAY_MS = 86_400_000L
 }
 
 class FillLog(context: Context) {
@@ -85,12 +125,7 @@ class FillLog(context: Context) {
         context.applicationContext.getSharedPreferences("fills", Context.MODE_PRIVATE)
 
     /** Never empty. Car 0 also owns everything saved before cars existed. */
-    fun cars(): List<Car> = synchronized(LOCK) {
-        val array = JSONArray(prefs.getString("cars", null) ?: return listOf(Car(0, DEFAULT_CAR)))
-        (0 until array.length()).map { i ->
-            array.getJSONObject(i).let { Car(it.getInt("id"), it.getString("name")) }
-        }
-    }
+    fun cars(): List<Car> = synchronized(LOCK) { parseCars(prefs.getString("cars", null)) }
 
     var car: Car
         get() = cars().let { all -> all.find { it.id == prefs.getInt("car", 0) } ?: all.first() }
@@ -111,28 +146,15 @@ class FillLog(context: Context) {
         if (cars().size > 1) {
             writeCars(cars().filter { it.id != id })
             write(all().filter { it.car != id })
-            prefs.edit().remove(oilKey("oil_at", id)).remove(oilKey("oil_every", id)).apply()
+            prefs.edit().remove(carKey("oil_at", id)).remove(carKey("oil_every", id))
+                .remove(carKey("price", id)).remove(carKey("oil_told", id)).apply()
         }
     }
 
     /** The selected car's fills, newest first. */
     fun fills(): List<Fill> = car.id.let { id -> all().filter { it.car == id } }
 
-    private fun all(): List<Fill> = synchronized(LOCK) {
-        val array = JSONArray(prefs.getString("list", "[]"))
-        (0 until array.length()).map { i ->
-            val o = array.getJSONObject(i)
-            Fill(
-                id = o.getLong("id"),
-                time = o.getLong("time"),
-                station = o.getString("station"),
-                cost = if (o.has("cost")) o.getDouble("cost") else null,
-                liters = if (o.has("liters")) o.getDouble("liters") else null,
-                odometer = if (o.has("odometer")) o.getInt("odometer") else null,
-                car = o.optInt("car", 0),
-            )
-        }.sortedByDescending { it.time }
-    }
+    private fun all(): List<Fill> = synchronized(LOCK) { parseFills(prefs.getString("list", null)) }
 
     /** Adds the fill, or replaces the one with the same id. */
     fun save(fill: Fill) = synchronized(LOCK) { write(all().filter { it.id != fill.id } + fill) }
@@ -140,18 +162,56 @@ class FillLog(context: Context) {
     fun delete(id: Long) = synchronized(LOCK) { write(all().filter { it.id != id }) }
 
     var oilChangedAt: Int
-        get() = prefs.getInt(oilKey("oil_at", car.id), -1)
-        set(value) = prefs.edit().putInt(oilKey("oil_at", car.id), value).apply()
+        get() = prefs.getInt(carKey("oil_at", car.id), -1)
+        set(value) = prefs.edit().putInt(carKey("oil_at", car.id), value).apply()
 
     var oilInterval: Int
-        get() = prefs.getInt(oilKey("oil_every", car.id), 10_000)
-        set(value) = prefs.edit().putInt(oilKey("oil_every", car.id), value).apply()
+        get() = prefs.getInt(carKey("oil_every", car.id), 10_000)
+        set(value) = prefs.edit().putInt(carKey("oil_every", car.id), value).apply()
+
+    /** Price of a litre for the selected car. */
+    var price: Double?
+        get() = prefs.getString(carKey("price", car.id), null)?.toDoubleOrNull()
+        set(value) = prefs.edit().putString(carKey("price", car.id), value?.toString()).apply()
 
     /** Kilometres until the next oil change; negative when overdue, null when not set up. */
-    fun oilRemaining(): Int? {
-        if (oilChangedAt < 0) return null
-        val odometer = fills().mapNotNull { it.odometer }.maxOrNull() ?: oilChangedAt
-        return oilChangedAt + oilInterval - maxOf(odometer, oilChangedAt)
+    fun oilRemaining(id: Int = car.id): Int? {
+        val changedAt = prefs.getInt(carKey("oil_at", id), -1)
+        if (changedAt < 0) return null
+        val odometer = all().filter { it.car == id }.mapNotNull { it.odometer }.maxOrNull() ?: changedAt
+        return changedAt + prefs.getInt(carKey("oil_every", id), 10_000) - maxOf(odometer, changedAt)
+    }
+
+    /** [oilRemaining] less the distance probably driven since the last reading. */
+    fun oilEstimate(id: Int, now: Long): Int? {
+        val left = oilRemaining(id) ?: return null
+        val fills = all().filter { it.car == id }
+        val perDay = FuelStats.kmPerDay(fills) ?: return left
+        val since = fills.filter { it.odometer != null }.maxOf { it.time }
+        return left - (maxOf(0, now - since) / FuelStats.DAY_MS.toDouble() * perDay).roundToInt()
+    }
+
+    /** False when this oil change already had this notice. */
+    fun markOilTold(id: Int, due: Boolean): Boolean {
+        val setup = "${prefs.getInt(carKey("oil_at", id), -1)}+${prefs.getInt(carKey("oil_every", id), 10_000)}"
+        val told = prefs.getString(carKey("oil_told", id), null)
+        if (told == "$setup due" || (told == "$setup soon" && !due)) return false
+        prefs.edit().putString(carKey("oil_told", id), if (due) "$setup due" else "$setup soon").apply()
+        return true
+    }
+
+    /** True the first time only. */
+    fun firstAskForNotices(): Boolean = !prefs.getBoolean("asked_notices", false).also {
+        prefs.edit().putBoolean("asked_notices", true).apply()
+    }
+
+    fun backup(): String = synchronized(LOCK) { Backup.write(prefs.all) }
+
+    /** Replaces everything. */
+    fun restore(backup: Backup) = synchronized(LOCK) {
+        val edit = prefs.edit().clear()
+        backup.values.forEach { (k, v) -> if (v is Int) edit.putInt(k, v) else edit.putString(k, v as String) }
+        edit.apply()
     }
 
     private fun write(fills: List<Fill>) {
@@ -172,10 +232,34 @@ class FillLog(context: Context) {
         prefs.edit().putString("cars", array.toString()).apply()
     }
 
-    private fun oilKey(key: String, car: Int) = if (car == 0) key else "${key}_$car"
+    private fun carKey(key: String, car: Int) = if (car == 0) key else "${key}_$car"
 
-    private companion object {
-        val LOCK = Any()
-        const val DEFAULT_CAR = "سيارتي"
+    companion object {
+        const val OIL_SOON_KM = 500
+        private val LOCK = Any()
+        private const val DEFAULT_CAR = "سيارتي"
+
+        internal fun parseCars(json: String?): List<Car> {
+            val array = JSONArray(json ?: return listOf(Car(0, DEFAULT_CAR)))
+            return (0 until array.length()).map { i ->
+                array.getJSONObject(i).let { Car(it.getInt("id"), it.getString("name")) }
+            }
+        }
+
+        internal fun parseFills(json: String?): List<Fill> {
+            val array = JSONArray(json ?: "[]")
+            return (0 until array.length()).map { i ->
+                val o = array.getJSONObject(i)
+                Fill(
+                    id = o.getLong("id"),
+                    time = o.getLong("time"),
+                    station = o.getString("station"),
+                    cost = if (o.has("cost")) o.getDouble("cost") else null,
+                    liters = if (o.has("liters")) o.getDouble("liters") else null,
+                    odometer = if (o.has("odometer")) o.getInt("odometer") else null,
+                    car = o.optInt("car", 0),
+                )
+            }.sortedByDescending { it.time }
+        }
     }
 }
