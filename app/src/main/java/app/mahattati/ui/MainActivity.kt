@@ -22,6 +22,7 @@ import app.mahattati.R
 import app.mahattati.data.Car
 import app.mahattati.data.Fill
 import app.mahattati.data.FillLog
+import app.mahattati.data.Fuel
 import app.mahattati.data.FuelStats
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
@@ -314,7 +315,7 @@ class MainActivity : ArabicActivity() {
         }
         Sheet(
             this, if (existing == null) "تعبئة جديدة" else "تعديل التعبئة", R.drawable.ic_nozzle,
-            listOfNotNull(cost, price, liters, odometer),
+            listOfNotNull(cost, price?.let(::fuelChoice), price, liters, odometer),
             subtitle = existing?.station,
             onDelete = existing?.let {
                 {
@@ -336,6 +337,30 @@ class MainActivity : ArabicActivity() {
             render()
             true
         }.show()
+    }
+
+    /** Buttons that fill in the [price]; the one matching it is highlighted. */
+    private fun fuelChoice(price: Field): View {
+        val buttons = Fuel.entries.map { fuel ->
+            fuel to text("${fuel.label}  •  ${number(fuel.price)}", 15f).apply {
+                gravity = Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                tap { price.input.setText(number(fuel.price)) }
+            }
+        }
+        fun mark() = buttons.forEach { (fuel, button) ->
+            val on = parseNumber(price.value) == fuel.price
+            button.isSelected = on
+            button.setTextColor(if (on) Color.WHITE else INK)
+            button.background = if (on) box(BRAND, 12) else box(Color.WHITE, 12, LINE)
+            button.pad(8, 8)
+        }
+        price.onChange(::mark)
+        mark()
+        return row(
+            buttons[0].second.params(0, -1, 1f),
+            buttons[1].second.params(0, -1, 1f, start = 10),
+        )
     }
 
     private fun editOil() {

@@ -6,6 +6,12 @@ import org.json.JSONObject
 import java.util.Calendar
 import kotlin.math.roundToInt
 
+/** Pump prices in Saudi Arabia, in riyals a litre. The price field can override them. */
+enum class Fuel(val label: String, val price: Double) {
+    OCTANE_91("بنزين 91", 2.18),
+    OCTANE_95("بنزين 95", 2.33),
+}
+
 data class Car(val id: Int, val name: String)
 
 data class MonthPoint(val start: Long, val cost: Double, val consumption: Double?)

@@ -59,6 +59,7 @@ class Field(
             },
             LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { marginStart = dp(44) }
         )
+        onChange { input.error = null }
         input.setOnFocusChangeListener { _, focused ->
             outline.setStroke(dp(if (focused) 2 else 1), if (focused) BRAND else OUTLINE)
         }
@@ -85,7 +86,7 @@ class Sheet(
     context: Context,
     title: String,
     iconId: Int,
-    fields: List<Field>,
+    fields: List<View>,
     subtitle: String? = null,
     onDelete: (() -> Unit)? = null,
     onSave: () -> Boolean,
@@ -134,7 +135,7 @@ class Sheet(
                 }.params(-1, top = 6))
             }
         }
-        fields.last().input.imeOptions = EditorInfo.IME_ACTION_DONE
+        fields.filterIsInstance<Field>().last().input.imeOptions = EditorInfo.IME_ACTION_DONE
         val radius = c.dp(24).toFloat()
         val sheet = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
