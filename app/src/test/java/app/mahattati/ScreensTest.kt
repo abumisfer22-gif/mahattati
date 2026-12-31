@@ -122,6 +122,37 @@ class ScreensTest {
         assertTrue(FillLog(app).fills().isEmpty())
     }
 
+    @Test fun stationFilters() = stationFilters("filters")
+
+    @Test @Config(fontScale = 1.4f) fun stationFiltersLargeText() = stationFilters("filters_large")
+
+    private fun stationFilters(name: String) {
+        shadowOf(app).grantPermissions(ACCESS_FINE_LOCATION)
+        val at = GeoPoint(24.7, 46.7)
+        val activity = Robolectric.buildActivity(StationsActivity::class.java).setup().get()
+        activity.show(listOf(
+            Station("ساسكو", at, 2800.0, listOf("مسجد", "تموينات", "صراف آلي"), brand = "ساسكو", hours = "24/7"),
+            Station("محطة وقود (طريق الملك عبدالعزيز)", at, 3400.0, listOf("مسجد", "كافيه", "صيانة سيارات")),
+            Station("الدريس الشمال", at, 3500.0, listOf("مسجد"), brand = "الدريس"),
+            Station("محطة وقود", at, 9000.0, emptyList()),
+        ))
+        val root = activity.window.decorView
+        fun count() = find(root) { it is TextView && it.text.toString() == "توجيه" }.size
+        snapshot(root, name)
+        assertEquals(4, count())
+        click(root, "الدريس")
+        assertEquals(1, count())
+        click(root, "خدمات متوفرة")
+        assertEquals(3, count())
+        click(root, "مفتوح الآن")
+        assertEquals(1, count())
+        click(root, "الأقرب")
+        (find(root) { it is EditText }.single() as EditText).setText("الملك")
+        assertEquals(1, count())
+        click(root, "توجيه")
+        assertEquals("google.navigation:q=24.7,46.7", shadowOf(activity).nextStartedActivity.dataString)
+    }
+
     private fun find(view: View, match: (View) -> Boolean): List<View> =
         listOf(view).filter(match) +
             ((view as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { find(g.getChildAt(it), match) } }.orEmpty())

@@ -10,6 +10,7 @@ import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -21,7 +22,24 @@ data class Station(
     val distanceMeters: Double,
     val services: List<String>,
     val ahead: Boolean = false,
-)
+    val brand: String? = null,
+    val hours: String? = null,
+) {
+    /** A guess for city driving: roads run longer than the straight line, at 40 km/h. */
+    val minutes get() = maxOf(1, (distanceMeters * 1.3 / (40_000 / 60.0)).roundToInt())
+}
+
+object Service {
+    const val MOSQUE = "مسجد"
+    const val TOILET = "دورة مياه"
+    const val SHOP = "تموينات"
+    const val ATM = "صراف آلي"
+    const val CAFE = "كافيه"
+    const val REPAIR = "صيانة سيارات"
+    const val AIR = "هواء إطارات"
+    const val WASH = "غسيل"
+    val ALL = listOf(MOSQUE, TOILET, SHOP, ATM, CAFE, REPAIR, AIR, WASH)
+}
 
 object Geo {
     fun distance(a: GeoPoint, b: GeoPoint): Double {
@@ -71,8 +89,8 @@ object StationRepository {
             "nwr[\"amenity\"=\"fuel\"](around:$radius,${here.lat},${here.lon})->.s;" +
             "(.s;" +
             "nwr[\"amenity\"=\"place_of_worship\"][\"religion\"=\"muslim\"]$near;" +
-            "nwr[\"amenity\"=\"toilets\"]$near;" +
-            "nwr[\"shop\"~\"^(convenience|supermarket)$\"]$near;" +
+            "nwr[\"amenity\"~\"^(toilets|atm|cafe)$\"]$near;" +
+            "nwr[\"shop\"~\"^(convenience|supermarket|car_repair|tyres)$\"]$near;" +
             ");out center;"
     }
 
@@ -95,23 +113,52 @@ object StationRepository {
             val around = extras.filter { Geo.distance(it.first, point) <= SERVICE_RADIUS * 2 }
                 .map { it.second }
             Station(
-                name = listOf("name:ar", "name", "brand:ar", "brand", "operator")
-                    .map { tags.optString(it) }.firstOrNull { it.isNotBlank() } ?: "محطة وقود",
+                name = first(tags, "name:ar", "name", "brand:ar", "brand", "operator")
+                    ?: first(tags, "addr:street:ar", "addr:street")?.let { "محطة وقود ($it)" }
+                    ?: "محطة وقود",
                 point = point,
                 distanceMeters = Geo.distance(here, point),
                 services = services(tags, around),
                 ahead = heading != null && Geo.isAhead(here, heading, point),
+                brand = brand(tags),
+                hours = first(tags, "opening_hours"),
             )
         }.sortedWith(compareByDescending<Station> { it.ahead }.thenBy { it.distanceMeters })
     }
 
+    private fun first(tags: JSONObject, vararg keys: String) =
+        keys.map { tags.optString(it) }.firstOrNull { it.isNotBlank() }
+
+    /** Known chains are spelled many ways on the map, so they get one name. */
+    private fun brand(tags: JSONObject): String? {
+        val all = listOf("brand:ar", "brand", "name:ar", "name", "operator")
+            .joinToString(" ") { tags.optString(it) }.lowercase()
+        return CHAINS.firstOrNull { (_, words) -> words.any { it in all } }?.first
+            ?: first(tags, "brand:ar", "brand")
+    }
+
+    private val CHAINS = listOf(
+        "ساسكو" to listOf("ساسكو", "sasco"),
+        "الدريس" to listOf("الدريس", "aldrees", "al drees", "al-drees"),
+        "نفط" to listOf("محطات نفط", "شركة نفط", "naft"),
+        "بترومين" to listOf("بترومين", "petromin"),
+        "أرامكو" to listOf("أرامكو", "ارامكو", "aramco"),
+        "أدنوك" to listOf("أدنوك", "ادنوك", "adnoc"),
+        "التسهيلات" to listOf("التسهيلات", "tas'helat", "tashelat", "tas-helat"),
+    )
+
     private fun services(tags: JSONObject, around: List<JSONObject>): List<String> = buildList {
         fun yes(key: String) = tags.optString(key).let { it.isNotEmpty() && it != "no" }
-        if (around.any { it.optString("amenity") == "place_of_worship" }) add("مسجد")
-        if (yes("toilets") || around.any { it.optString("amenity") == "toilets" }) add("دورة مياه")
-        if (yes("shop") || around.any { it.has("shop") }) add("بقالة")
-        if (yes("compressed_air")) add("هواء إطارات")
-        if (yes("car_wash")) add("غسيل")
+        fun amenity(value: String) = around.any { it.optString("amenity") == value }
+        val shops = around.map { it.optString("shop") }
+        if (amenity("place_of_worship")) add(Service.MOSQUE)
+        if (yes("toilets") || amenity("toilets")) add(Service.TOILET)
+        if (yes("shop") || "convenience" in shops || "supermarket" in shops) add(Service.SHOP)
+        if (yes("atm") || amenity("atm")) add(Service.ATM)
+        if (amenity("cafe")) add(Service.CAFE)
+        if ("car_repair" in shops || "tyres" in shops) add(Service.REPAIR)
+        if (yes("compressed_air")) add(Service.AIR)
+        if (yes("car_wash")) add(Service.WASH)
     }
 
     private fun post(query: String): String {

@@ -7,6 +7,7 @@ import app.mahattati.data.FillLog
 import app.mahattati.data.FuelStats
 import app.mahattati.data.GeoPoint
 import app.mahattati.data.MonthStats
+import app.mahattati.data.OpeningHours
 import app.mahattati.data.StationRepository
 import app.mahattati.ui.MainActivity
 import org.junit.Assert.assertEquals
@@ -39,6 +40,28 @@ class DataTest {
         val s = StationRepository.parse(json, here, 350.0)
         assertEquals(listOf(true, false), s.map { it.ahead })
         assertEquals("الشمال", s[0].name)
+    }
+
+    @Test fun brandsStreetsAndServices() {
+        val s = StationRepository.parse("""{"elements":[
+            {"lat":24.701,"lon":46.7,"tags":{"amenity":"fuel","name":"SASCO 12","opening_hours":"24/7"}},
+            {"lat":24.702,"lon":46.7,"tags":{"amenity":"fuel","addr:street":"King Road"}},
+            {"lat":24.7011,"lon":46.7,"tags":{"amenity":"atm"}},
+            {"lat":24.7012,"lon":46.7,"tags":{"shop":"car_repair"}}]}""", here, null)
+        assertEquals(listOf("ساسكو", null), s.map { it.brand })
+        assertEquals("محطة وقود (King Road)", s[1].name)
+        assertEquals(listOf("صراف آلي", "صيانة سيارات"), s[0].services)
+        assertEquals("24/7", s[0].hours)
+    }
+
+    @Test fun openingHours() {
+        fun at(hour: Int) = java.util.Calendar.getInstance()
+            .apply { set(java.util.Calendar.HOUR_OF_DAY, hour) }.timeInMillis
+        assertEquals(true, OpeningHours.isOpen("24/7", at(3)))
+        assertEquals(false, OpeningHours.isOpen("06:00-23:00", at(3)))
+        assertEquals(true, OpeningHours.isOpen("Mo-Su 06:00-02:00", at(1)))
+        assertNull(OpeningHours.isOpen("Mo-Fr 06:00-12:00; Sa off", at(8)))
+        assertNull(OpeningHours.isOpen(null, at(8)))
     }
 
     @Test fun serverTimeoutIsNotAnEmptyArea() {
